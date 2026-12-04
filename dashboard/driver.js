@@ -614,15 +614,29 @@ async function loadAssignedOrders() {
                 items,
                 total,
                 status,
-                created_at
+                created_at,
+                delivered_at
             `)
             .eq("delivery_driver_id", currentUser.id)
             .in("status", ASSIGNED_ORDER_STATUSES)
+            .order("delivered_at", { ascending: false, nullsFirst: false })
             .order("created_at", { ascending: false });
 
         if (error) throw error;
 
-        assignedOrders = data || [];
+        assignedOrders = (data || []).filter((order) => {
+            if (!HISTORY_ORDER_STATUSES.includes(order.status)) {
+                return true;
+            }
+
+            const archiveDate = order.delivered_at || order.created_at;
+            if (!archiveDate) return false;
+
+            const historyCutoff = new Date();
+            historyCutoff.setMonth(historyCutoff.getMonth() - 1);
+
+            return new Date(archiveDate) >= historyCutoff;
+        });
         assignedOrders.forEach((order) => {
             knownOrderStatuses.set(String(order.id), order.status);
         });
