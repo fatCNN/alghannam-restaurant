@@ -9,7 +9,11 @@ import {
 // مطعم الغنّام — صفحة المندوب والخريطة
 // =====================================================
 
-const ACTIVE_ORDER_STATUSES = ["ready", "out_for_delivery", "delivered", "completed"];
+const ASSIGNED_ORDER_STATUSES = ["ready", "out_for_delivery", "delivered", "completed"];
+const ACTIVE_ORDER_STATUSES = ["ready", "out_for_delivery"];
+const HISTORY_ORDER_STATUSES = ["delivered", "completed"];
+
+let currentOrdersTab = "active";
 
 const BRANCH_FALLBACKS = {
     grill: {
@@ -276,6 +280,7 @@ function startDriverOrderRealtime() {
 
             knownOrderStatuses.set(String(order.id), order.status);
             sendDriverOrderAlert(order, "assigned");
+            loadAssignedOrders();
         })
         .on("postgres_changes", {
             event: "UPDATE",
@@ -612,7 +617,7 @@ async function loadAssignedOrders() {
                 created_at
             `)
             .eq("delivery_driver_id", currentUser.id)
-            .in("status", ACTIVE_ORDER_STATUSES)
+            .in("status", ASSIGNED_ORDER_STATUSES)
             .order("created_at", { ascending: false });
 
         if (error) throw error;
@@ -622,13 +627,27 @@ async function loadAssignedOrders() {
             knownOrderStatuses.set(String(order.id), order.status);
         });
 
-        $("ordersCount").textContent = String(assignedOrders.length);
-
-        $("activeCount").textContent = String(
-            assignedOrders.filter(
-                (order) => order.status === "out_for_delivery"
-            ).length
+        const activeOrders = assignedOrders.filter((order) =>
+            ACTIVE_ORDER_STATUSES.includes(order.status)
         );
+        const historyOrders = assignedOrders.filter((order) =>
+            HISTORY_ORDER_STATUSES.includes(order.status)
+        );
+
+        if ($("ordersCount")) {
+            $("ordersCount").textContent = String(activeOrders.length);
+        }
+        if ($("activeOrdersTabCount")) {
+            $("activeOrdersTabCount").textContent = String(activeOrders.length);
+        }
+        if ($("activeCount")) {
+            $("activeCount").textContent = String(
+                activeOrders.filter((order) => order.status === "out_for_delivery").length
+            );
+        }
+        if ($("historyCount")) {
+            $("historyCount").textContent = String(historyOrders.length);
+        }
 
         renderOrders();
 
@@ -728,18 +747,32 @@ function renderOrders() {
     const container = $("ordersList");
     if (!container) return;
 
-    if (!assignedOrders.length) {
-        container.innerHTML = `
-            <div class="empty-state">
-                <div class="empty-icon">📦</div>
-                <strong>لا توجد طلبات حالياً</strong>
-                <p>ستظهر هنا الطلبات التي يتم إسنادها إليك.</p>
-            </div>
-        `;
+    const isHistoryTab = currentOrdersTab === "history";
+    const visibleOrders = assignedOrders.filter((order) =>
+        (isHistoryTab ? HISTORY_ORDER_STATUSES : ACTIVE_ORDER_STATUSES)
+            .includes(order.status)
+    );
+
+    if (!visibleOrders.length) {
+        container.innerHTML = isHistoryTab
+            ? `
+                <div class="empty-state">
+                    <div class="empty-icon">🧾</div>
+                    <strong>لا يوجد سجل توصيلات بعد</strong>
+                    <p>ستظهر هنا الطلبات التي أكملت توصيلها.</p>
+                </div>
+            `
+            : `
+                <div class="empty-state">
+                    <div class="empty-icon">📦</div>
+                    <strong>لا توجد طلبات حالياً</strong>
+                    <p>ستظهر هنا الطلبات التي يتم إسنادها إليك.</p>
+                </div>
+            `;
         return;
     }
 
-    container.innerHTML = assignedOrders.map((order) => {
+    container.innerHTML = visibleOrders.map((order) => {
         const isSelected = selectedOrder?.id === order.id;
         const statusLabels = {
             ready: "جاهز للاستلام",
@@ -748,9 +781,9 @@ function renderOrders() {
             completed: "مكتمل"
         };
         const statusText = statusLabels[order.status] || "حالة غير معروفة";
-        const nextStatus = order.status === "ready"
+        const nextStatus = !isHistoryTab && order.status === "ready"
             ? "out_for_delivery"
-            : order.status === "out_for_delivery"
+            : !isHistoryTab && order.status === "out_for_delivery"
                 ? "delivered"
                 : null;
         const actionLabel = nextStatus === "out_for_delivery"
@@ -759,7 +792,7 @@ function renderOrders() {
 
         return `
             <article
-                class="order-card ${isSelected ? "selected" : ""}"
+                class="order-card ${isSelected && !isHistoryTab ? "selected" : ""}"
                 data-order-id="${escapeHtml(order.id)}"
             >
                 <div class="order-card-header">
@@ -767,7 +800,7 @@ function renderOrders() {
                         <span class="order-number">
                             طلب #${escapeHtml(order.order_number || order.id)}
                         </span>
-                        <span class="order-status">
+                        <span class="order-status ${isHistoryTab ? "order-status-complete" : ""}">
                             ${statusText}
                         </span>
                     </div>
@@ -810,13 +843,17 @@ function renderOrders() {
                                 >${actionLabel}</button>`
                                 : ""
                         }
-                        <button
-                            type="button"
-                            class="select-order-btn"
-                            data-select-order="${escapeHtml(order.id)}"
-                        >
-                            ${isSelected ? "الطلب المحدد" : "عرض على الخريطة"}
-                        </button>
+                        ${
+                            !isHistoryTab
+                                ? `<button
+                                    type="button"
+                                    class="select-order-btn"
+                                    data-select-order="${escapeHtml(order.id)}"
+                                >
+                                    ${isSelected ? "الطلب المحدد" : "عرض على الخريطة"}
+                                </button>`
+                                : `<span class="history-readonly-label">طلب مكتمل</span>`
+                        }
                     </div>
                 </div>
             </article>
@@ -838,10 +875,24 @@ function renderOrders() {
 
     container.querySelectorAll(".order-card").forEach((card) => {
         card.addEventListener("click", (event) => {
-            if (event.target.closest("a,button")) return;
+            if (event.target.closest("a,button") || isHistoryTab) return;
             selectOrder(card.dataset.orderId);
         });
     });
+}
+
+function setOrdersTab(tab) {
+    if (!["active", "history"].includes(tab)) return;
+
+    currentOrdersTab = tab;
+
+    document.querySelectorAll("[data-orders-tab]").forEach((button) => {
+        const selected = button.dataset.ordersTab === tab;
+        button.classList.toggle("active", selected);
+        button.setAttribute("aria-selected", selected ? "true" : "false");
+    });
+
+    renderOrders();
 }
 
 // =====================================================
@@ -1596,6 +1647,12 @@ function bindEvents() {
     $("logoutBtn")?.addEventListener("click", handleLogout);
 
     $("refreshBtn")?.addEventListener("click", loadAssignedOrders);
+
+    document.querySelectorAll("[data-orders-tab]").forEach((button) => {
+        button.addEventListener("click", () => {
+            setOrdersTab(button.dataset.ordersTab);
+        });
+    });
 
     $("startGpsBtn")?.addEventListener("click", startGpsSharing);
 

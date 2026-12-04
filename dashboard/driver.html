@@ -389,7 +389,7 @@
 
                     <div class="stat-card">
 
-                        <span>الطلبات المعروضة</span>
+                        <span>الطلبات الحالية</span>
 
                         <strong id="ordersCount">0</strong>
 
@@ -406,8 +406,32 @@
                 </div>
 
 
+                <!-- التبديل بين الطلبات الحالية وسجل التوصيلات -->
+                <div class="orders-tabs" role="tablist" aria-label="قوائم الطلبات">
+                    <button
+                        type="button"
+                        class="orders-tab active"
+                        data-orders-tab="active"
+                        role="tab"
+                        aria-selected="true"
+                    >
+                        الطلبات الحالية
+                        <span id="activeOrdersTabCount">0</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="orders-tab"
+                        data-orders-tab="history"
+                        role="tab"
+                        aria-selected="false"
+                    >
+                        سجل التوصيلات
+                        <span id="historyCount">0</span>
+                    </button>
+                </div>
+
                 <!-- قائمة الطلبات -->
-                <div id="ordersList" class="orders-list">
+                <div id="ordersList" class="orders-list" role="tabpanel">
 
                     <div class="empty-state">
                         لا توجد طلبات حالياً
