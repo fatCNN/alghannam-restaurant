@@ -2358,6 +2358,8 @@ async function createSecureGrillOrder(customer, orderCart, orderCoupon) {
 
         return {
             product_id: productId,
+            option: String(item.option || "").trim(),
+            option_en: String(item.option_en || "").trim(),
             quantity: Math.max(
                 1,
                 Math.min(99, Math.floor(Number(item.quantity) || 1))
