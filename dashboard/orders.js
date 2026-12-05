@@ -29,6 +29,8 @@ const elements = {
   branchFilter: $('#branchFilter'),
   statusFilter: $('#statusFilter'),
   searchInput: $('#searchInput'),
+  activeOrdersTab: $("#activeOrdersTab"),
+  archivedOrdersTab: $("#archivedOrdersTab"),
   ordersList: $('#ordersList')
 };
 
@@ -45,6 +47,7 @@ let currentUser = null;
 let currentProfile = null;
 let allOrders = [];
 let allDrivers = [];
+let currentOrdersView = 'active';
 
 let isOwner = false;
 let isServerOwner = false;
@@ -338,6 +341,9 @@ function renderOrders() {
     .toLowerCase();
 
   const filteredOrders = allOrders.filter(order => {
+    const matchesView =
+      Boolean(order.is_archived) === (currentOrdersView === 'archived');
+
     const matchesStatus =
       !status || order.status === status;
 
@@ -352,7 +358,8 @@ function renderOrders() {
       order.customer_location_url
     ].join(' ').toLowerCase();
 
-    return matchesStatus &&
+    return matchesView &&
+      matchesStatus &&
       matchesBranch &&
       (!search || searchableText.includes(search));
   });
@@ -451,6 +458,7 @@ function renderOrders() {
           </strong>
         </div>
 
+${currentOrdersView === 'active' ? `
         <div class="order-edit-actions">
           <button
             class="button edit-order-button"
@@ -516,6 +524,12 @@ function renderOrders() {
           ${escapeHTML(driverName)}
         </p>
 
+        <button class="button archive-order-button" type="button">
+          نقل إلى الأرشيف
+        </button>
+        ` : `
+          <button class="button restore-order-button" type="button">استعادة الطلب</button>
+        `}
       </article>
     `;
   }).join('');
@@ -1270,6 +1284,21 @@ async function authorizeUser() {
 }
 
 // =====================================================
+// تبديل عرض الطلبات والأرشيف
+// =====================================================
+
+function setOrdersView(view) {
+  if (view !== 'active' && view !== 'archived') return;
+  if (currentOrdersView === view) return;
+
+  currentOrdersView = view;
+
+  elements.activeOrdersTab.classList.toggle('active', view === 'active');
+  elements.archivedOrdersTab.classList.toggle('active', view === 'archived');
+
+  loadOrders();
+}
+// =====================================================
 // جلب الطلبات
 // =====================================================
 
@@ -1283,6 +1312,7 @@ async function fetchAllOrders() {
     let query = supabase
       .from('orders')
       .select('*')
+      .eq('is_archived', currentOrdersView === 'archived')
       .order('created_at', { ascending: false })
       .range(from, from + pageSize - 1);
 
@@ -1502,8 +1532,72 @@ async function assignOrderDriver(orderId, driverId, button) {
 // أحداث الصفحة
 // =====================================================
 
+// أرشفة الطلب واستعادته
+async function setOrderArchived(orderId, archived, button) {
+  const originalText = button.textContent;
+
+  button.disabled = true;
+  button.textContent = 'جارٍ التنفيذ...';
+
+  try {
+    const updateData = {
+      is_archived: archived,
+      archived_at: archived ? new Date().toISOString() : null
+    };
+
+    let query = supabase
+      .from('orders')
+      .update(updateData)
+      .eq('id', orderId);
+
+    if (!canViewAllBranches()) {
+      query = query.eq(
+        'branch_id',
+        String(currentProfile.branch_id)
+      );
+    }
+
+    const { data, error } = await query.select('id');
+
+    if (error) throw error;
+
+    if (!data || data.length === 0) {
+      throw new Error(
+        'لم يتم تحديث الطلب. تحقق من صلاحيات التعديل.'
+      );
+    }
+
+    showMessage(
+      archived
+        ? 'تم نقل الطلب إلى الأرشيف بنجاح.'
+        : 'تمت استعادة الطلب بنجاح.'
+    );
+
+    await loadOrders();
+
+  } catch (error) {
+    console.error('Archive order error:', error);
+
+    showMessage(
+      error.message || 'حدث خطأ أثناء تحديث الأرشيف.',
+      'error'
+    );
+
+  } finally {
+    button.disabled = false;
+    button.textContent = originalText;
+  }
+}
 function wireEvents() {
   elements.refreshButton.addEventListener('click', loadOrders);
+
+  elements.activeOrdersTab.addEventListener('click', () => {
+    setOrdersView('active');
+  });
+
+  elements.archivedOrdersTab.addEventListener('click', () => {
+    setOrdersView('archived');
+  });
 
   elements.statusFilter.addEventListener('change', renderOrders);
   elements.branchFilter.addEventListener('change', renderOrders);
@@ -1520,6 +1614,18 @@ function wireEvents() {
     const whatsappButton = event.target.closest('.whatsapp-confirm-button');
     const statusButton = event.target.closest('.save-status-button');
     const driverButton = event.target.closest('.save-driver-button');
+    const archiveButton = event.target.closest('.archive-order-button');
+    const restoreButton = event.target.closest('.restore-order-button');
+
+    if (archiveButton) {
+      await setOrderArchived(orderId, true, archiveButton);
+      return;
+    }
+
+    if (restoreButton) {
+      await setOrderArchived(orderId, false, restoreButton);
+      return;
+    }
 
     if (editButton) {
       openEditOrder(orderId);

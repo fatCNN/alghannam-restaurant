@@ -2283,3 +2283,58 @@ body.edit-modal-open {
   background: #116b3d;
   border-color: #116b3d;
 }
+
+/* =========================================
+   تبويبات الطلبات والأرشيف
+========================================= */
+
+.orders-view-tabs {
+  display: flex;
+  gap: 10px;
+  margin: 18px 0 12px;
+  padding: 6px;
+  background: var(--paper);
+  border: 1px solid var(--border, #eadfda);
+  border-radius: 13px;
+}
+
+.orders-view-tab {
+  flex: 1;
+  min-height: 43px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--wine);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .2s ease, color .2s ease;
+}
+
+.orders-view-tab.active {
+  background: var(--wine);
+  color: #fff;
+}
+
+.orders-view-tab:not(.active):hover {
+  background: rgba(75, 17, 17, .08);
+}
+
+.orders-view-tab:focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .orders-view-tabs {
+    gap: 6px;
+  }
+
+  .orders-view-tab {
+    min-height: 42px;
+    padding: 9px 6px;
+    font-size: 13px;
+  }
+}
+
